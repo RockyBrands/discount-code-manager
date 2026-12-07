@@ -1,0 +1,1 @@
+ALTER TABLE "DiscountGroup" ADD COLUMN "orderLevel" BOOLEAN NOT NULL DEFAULT false;

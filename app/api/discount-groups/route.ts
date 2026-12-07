@@ -44,6 +44,7 @@ function buildDiscountInput(data: any): DiscountCodeRequest {
     customerSelection: data.customerSelection || 'all',
     appliesTo: 'collection',
     singleItem: !!data.singleItem,
+    orderLevel: !!data.orderLevel,
     excludedTags: Array.isArray(data.excludedTags) ? data.excludedTags.map((t: any) => String(t).trim()).filter(Boolean) : [],
   }
 }
@@ -93,6 +94,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json()
     const { title, discountType, discountValue, minimumOrderAmount, startsAt, endsAt, customerSelection } = body
     const singleItem = !!body.singleItem
+    const orderLevel = !!body.orderLevel
     const freeShipping = !!body.freeShipping
     const targetShopDomain = typeof body.targetShopDomain === 'string' && body.targetShopDomain.trim()
       ? body.targetShopDomain.trim().toLowerCase()
@@ -103,19 +105,22 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 })
     }
 
-    if (singleItem && discountType !== 'percentage') {
-      return NextResponse.json({ error: 'Single-item mode only supports percentage discounts' }, { status: 400 })
+    if ((singleItem || orderLevel) && discountType !== 'percentage') {
+      return NextResponse.json({ error: 'Single-item and order-level modes only support percentage discounts' }, { status: 400 })
+    }
+    if (singleItem && orderLevel) {
+      return NextResponse.json({ error: 'Single-item and order-level modes are mutually exclusive' }, { status: 400 })
     }
 
     const maxDiscountError = validateMaxDiscountAmount(body.maxDiscountAmount)
     if (maxDiscountError) {
       return NextResponse.json({ error: maxDiscountError }, { status: 400 })
     }
-    if (body.maxDiscountAmount !== undefined && body.maxDiscountAmount !== null && !singleItem) {
-      return NextResponse.json({ error: 'Max discount only supports single-item discounts' }, { status: 400 })
+    if (body.maxDiscountAmount !== undefined && body.maxDiscountAmount !== null && !singleItem && !orderLevel) {
+      return NextResponse.json({ error: 'Max discount only supports single-item or order-level discounts' }, { status: 400 })
     }
-    if (freeShipping && !singleItem) {
-      return NextResponse.json({ error: 'Free shipping only supports single-item discounts' }, { status: 400 })
+    if (freeShipping && !singleItem && !orderLevel) {
+      return NextResponse.json({ error: 'Free shipping only supports single-item or order-level discounts' }, { status: 400 })
     }
 
     let codes: string[] = []
@@ -164,6 +169,7 @@ export async function POST(request: NextRequest) {
         endsAt: endsAt ? new Date(endsAt) : null,
         customerSelection: customerSelection || 'all',
         singleItem,
+        orderLevel,
         excludedTags,
         maxDiscountAmount: body.maxDiscountAmount ?? null,
         freeShipping,

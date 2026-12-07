@@ -41,16 +41,22 @@
 
 ## Discount function
 
-`extensions/single-item-discount` — Shopify Discount Function (`cart.lines.discounts.generate.run`).
-Config lives in the discount's `$app.function-configuration` JSON metafield:
-`{ percentage, excludedTags, collectionIds, minimumSubtotal }`. Groups with `singleItem=true`
-are created via `discountCodeAppCreate` (functionHandle `single-item-discount`);
-other groups use `discountCodeBasicCreate` scoped to each shop's `collectionId`.
-Update requires `shopify app deploy` from repo root after Partner Dashboard auth.
+`extensions/single-item-discount` — Shopify Discount Function (`cart.lines.discounts.generate.run`
+plus `cart.delivery-options.discounts.generate.run` for free economy shipping). There is no separate
+order-discount target: order-level discounts are emitted as `orderDiscountsAdd` operations from the
+cart-lines run when the discount has the `ORDER` class, using `orderSubtotal.excludedCartLineIds` to
+keep tagged/out-of-collection items out of the discount base. Config lives in the discount's
+`$app.function-configuration` JSON metafield:
+`{ percentage, excludedTags, collectionIds, minimumSubtotal, maxDiscountAmount, freeShipping }`.
+Groups with `singleItem=true` (classes `PRODUCT`[+`SHIPPING`]) or `orderLevel=true`
+(classes `ORDER`[+`SHIPPING`]) are created via `discountCodeAppCreate` (functionHandle
+`single-item-discount`); other groups use `discountCodeBasicCreate` scoped to each shop's
+`collectionId`. Update requires `shopify app deploy` from repo root after Partner Dashboard auth.
 
 ## Gotchas
 
 - Percentage values: the Admin API expects fractions (0.5 = 50%) for basic discounts;
   the function metafield stores whole percentages (50).
-- `DiscountCodeRequest.singleItem` only supports `discountType: 'percentage'`.
+- `DiscountCodeRequest.singleItem` / `orderLevel` only support `discountType: 'percentage'` and are
+  mutually exclusive. Free shipping and max-discount caps require one of them (function-based).
 - Shopify admin GraphQL version: `2026-07` (`SHOPIFY_API_VERSION`).

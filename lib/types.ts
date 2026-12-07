@@ -83,6 +83,7 @@ export interface DiscountCodeRequest {
   }
   prerequisiteCustomerIds?: string[]
   singleItem?: boolean
+  orderLevel?: boolean
   excludedTags?: string[]
   appliesToOneTimePurchase?: boolean
   appliesToSubscription?: boolean

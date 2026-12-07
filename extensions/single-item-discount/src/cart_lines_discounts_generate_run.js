@@ -27,7 +27,10 @@ export function cartLinesDiscountsGenerateRun(input) {
   if (!cart.lines.length) {
     return NO_RESULT
   }
-  if (!discount.discountClasses.includes('PRODUCT')) {
+
+  const hasProductClass = discount.discountClasses.includes('PRODUCT')
+  const hasOrderClass = discount.discountClasses.includes('ORDER')
+  if (!hasProductClass && !hasOrderClass) {
     return NO_RESULT
   }
 
@@ -45,36 +48,73 @@ export function cartLinesDiscountsGenerateRun(input) {
     return NO_RESULT
   }
 
-  const target = eligible.reduce((best, line) =>
-    Number(line.cost.amountPerQuantity.amount) > Number(best.cost.amountPerQuantity.amount) ? line : best
-  )
+  const operations = []
 
-  const pctAmount = Number(target.cost.amountPerQuantity.amount) * percentage / 100
-  const value = maxDiscount > 0 && pctAmount > maxDiscount
-    ? { fixedAmount: { amount: maxDiscount } }
-    : { percentage: { value: percentage } }
+  if (hasProductClass) {
+    const target = eligible.reduce((best, line) =>
+      Number(line.cost.amountPerQuantity.amount) > Number(best.cost.amountPerQuantity.amount) ? line : best
+    )
 
-  return {
-    operations: [
-      {
-        productDiscountsAdd: {
-          candidates: [
-            {
-              message: `${percentage}% OFF ONE ITEM`,
-              targets: [
-                {
-                  cartLine: {
-                    id: target.id,
-                    quantity: 1,
-                  },
+    const pctAmount = Number(target.cost.amountPerQuantity.amount) * percentage / 100
+    const value = maxDiscount > 0 && pctAmount > maxDiscount
+      ? { fixedAmount: { amount: maxDiscount } }
+      : { percentage: { value: percentage } }
+
+    operations.push({
+      productDiscountsAdd: {
+        candidates: [
+          {
+            message: `${percentage}% OFF ONE ITEM`,
+            targets: [
+              {
+                cartLine: {
+                  id: target.id,
+                  quantity: 1,
                 },
-              ],
-              value,
-            },
-          ],
-          selectionStrategy: 'FIRST',
-        },
+              },
+            ],
+            value,
+          },
+        ],
+        selectionStrategy: 'FIRST',
       },
-    ],
+    })
   }
+
+  if (hasOrderClass) {
+    const eligibleIds = new Set(eligible.map(line => line.id))
+    const excludedCartLineIds = cart.lines
+      .filter(line => !eligibleIds.has(line.id))
+      .map(line => line.id)
+
+    const eligibleSubtotal = eligible.reduce(
+      (sum, line) => sum + Number(line.cost.subtotalAmount.amount),
+      0
+    )
+    const pctAmount = eligibleSubtotal * percentage / 100
+    const value = maxDiscount > 0 && pctAmount > maxDiscount
+      ? { fixedAmount: { amount: maxDiscount } }
+      : { percentage: { value: percentage } }
+
+    operations.push({
+      orderDiscountsAdd: {
+        candidates: [
+          {
+            message: `${percentage}% OFF ORDER`,
+            targets: [
+              {
+                orderSubtotal: {
+                  excludedCartLineIds,
+                },
+              },
+            ],
+            value,
+          },
+        ],
+        selectionStrategy: 'FIRST',
+      },
+    })
+  }
+
+  return { operations }
 }

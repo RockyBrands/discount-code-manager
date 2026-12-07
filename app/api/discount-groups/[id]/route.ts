@@ -31,6 +31,7 @@ function buildDiscountInput(data: any): DiscountCodeRequest {
     customerSelection: data.customerSelection || 'all',
     appliesTo: 'collection',
     singleItem: !!data.singleItem,
+    orderLevel: !!data.orderLevel,
     excludedTags: Array.isArray(data.excludedTags) ? data.excludedTags.map((t: any) => String(t).trim()).filter(Boolean) : [],
   }
 }
@@ -73,25 +74,30 @@ export async function PUT(request: NextRequest, { params }: { params: { id: stri
     }
 
     const singleItem = body.singleItem !== undefined ? !!body.singleItem : existing.singleItem
+    let orderLevel = body.orderLevel !== undefined ? !!body.orderLevel : existing.orderLevel
+    if (singleItem) {
+      orderLevel = false
+    }
     const excludedTags = Array.isArray(body.excludedTags)
       ? body.excludedTags.map((t: any) => String(t).trim()).filter(Boolean)
       : existing.excludedTags
     const discountType = body.discountType || existing.discountType
 
-    if (singleItem && discountType !== 'percentage') {
-      return NextResponse.json({ error: 'Single-item mode only supports percentage discounts' }, { status: 400 })
+    if ((singleItem || orderLevel) && discountType !== 'percentage') {
+      return NextResponse.json({ error: 'Single-item and order-level modes only support percentage discounts' }, { status: 400 })
     }
 
+    const functionBased = singleItem || orderLevel
     let maxDiscountAmount = body.maxDiscountAmount === undefined ? existing.maxDiscountAmount : body.maxDiscountAmount
     const maxDiscountError = validateMaxDiscountAmount(maxDiscountAmount)
     if (maxDiscountError) {
       return NextResponse.json({ error: maxDiscountError }, { status: 400 })
     }
-    if (!singleItem) {
+    if (!functionBased) {
       maxDiscountAmount = null
     }
     let freeShipping = body.freeShipping === undefined ? existing.freeShipping : !!body.freeShipping
-    if (!singleItem) {
+    if (!functionBased) {
       freeShipping = false
     }
 
@@ -102,6 +108,7 @@ export async function PUT(request: NextRequest, { params }: { params: { id: stri
         discountType,
         discountValue: body.discountValue !== undefined ? body.discountValue : existing.discountValue,
         singleItem,
+        orderLevel,
         excludedTags,
         minimumOrderAmount: body.minimumOrderAmount,
         maxDiscountAmount,

@@ -21,6 +21,7 @@ interface Group {
   endsAt: string | null
   customerSelection: string
   singleItem?: boolean
+  orderLevel?: boolean
   freeShipping?: boolean
   targetShopDomain?: string | null
   excludedTags?: string[]
@@ -106,6 +107,7 @@ export default function Dashboard() {
     endsAt: defaultEndsAt(),
     customerSelection: 'all',
     singleItem: true,
+    orderLevel: false,
     freeShipping: false,
     targetStore: '',
     advanced: false,
@@ -232,13 +234,14 @@ export default function Dashboard() {
       discountType: form.discountType,
       discountValue: parseFloat(form.discountValue),
       minimumOrderAmount: form.minimumOrderAmount ? parseFloat(form.minimumOrderAmount) : undefined,
-      maxDiscountAmount: form.singleItem && form.maxDiscountAmount ? parseFloat(form.maxDiscountAmount) : undefined,
+      maxDiscountAmount: (form.singleItem || form.orderLevel) && form.maxDiscountAmount ? parseFloat(form.maxDiscountAmount) : undefined,
       startsAt: toIsoString(form.startsAt),
       endsAt: toIsoString(form.endsAt),
       customerSelection: form.customerSelection,
       singleItem: form.singleItem,
+      orderLevel: form.orderLevel,
       targetShopDomain: form.targetStore || undefined,
-      freeShipping: form.singleItem && form.freeShipping,
+      freeShipping: (form.singleItem || form.orderLevel) && form.freeShipping,
       excludedTags: parseTags(form.excludedTags),
     }
 
@@ -345,6 +348,7 @@ export default function Dashboard() {
       endsAt: formatDateTimeLocal(group.endsAt),
       customerSelection: group.customerSelection,
       singleItem: (group as any).singleItem || false,
+      orderLevel: (group as any).orderLevel || false,
       freeShipping: group.freeShipping || false,
       excludedTags: ((group as any).excludedTags || []).join(', '),
     })
@@ -359,11 +363,11 @@ export default function Dashboard() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ...editingForm,
-          freeShipping: !!editingForm.singleItem && !!editingForm.freeShipping,
+          freeShipping: !!(editingForm.singleItem || editingForm.orderLevel) && !!editingForm.freeShipping,
           excludedTags: parseTags(editingForm.excludedTags || ''),
           discountValue: parseFloat(editingForm.discountValue),
           minimumOrderAmount: editingForm.minimumOrderAmount ? parseFloat(editingForm.minimumOrderAmount) : undefined,
-          maxDiscountAmount: editingForm.singleItem && editingForm.maxDiscountAmount !== '' && editingForm.maxDiscountAmount != null ? parseFloat(editingForm.maxDiscountAmount) : null,
+          maxDiscountAmount: (editingForm.singleItem || editingForm.orderLevel) && editingForm.maxDiscountAmount !== '' && editingForm.maxDiscountAmount != null ? parseFloat(editingForm.maxDiscountAmount) : null,
           startsAt: toIsoString(editingForm.startsAt),
           endsAt: toIsoString(editingForm.endsAt),
         }),
@@ -602,14 +606,19 @@ export default function Dashboard() {
                 <label className="form-label">Type</label>
                 <select
                   className="form-select"
-                  value={form.discountType}
-                  onChange={(e) => setForm({
-                    ...form,
-                    discountType: e.target.value,
-                    singleItem: e.target.value === 'percentage' ? form.singleItem : false,
-                  })}
+                  value={form.orderLevel ? 'order_percentage' : form.discountType}
+                  onChange={(e) => {
+                    const v = e.target.value
+                    setForm({
+                      ...form,
+                      discountType: v === 'fixed_amount' ? 'fixed_amount' : 'percentage',
+                      orderLevel: v === 'order_percentage',
+                      singleItem: v === 'percentage' ? form.singleItem : false,
+                    })
+                  }}
                 >
                   <option value="percentage">Percent off</option>
+                  <option value="order_percentage">Percent off entire order</option>
                   <option value="fixed_amount">Amount off</option>
                 </select>
               </div>
@@ -717,14 +726,14 @@ export default function Dashboard() {
                     className="form-check-input"
                     id="singleItem"
                     checked={form.singleItem}
-                    disabled={form.discountType !== 'percentage'}
+                    disabled={form.discountType !== 'percentage' || form.orderLevel}
                     onChange={(e) => setForm({ ...form, singleItem: e.target.checked })}
                   />
                   <label className="form-check-label" htmlFor="singleItem">
                     % off one item only
                   </label>
-                  {form.discountType !== 'percentage' && (
-                    <div className="form-text">Requires percent off</div>
+                  {(form.discountType !== 'percentage' || form.orderLevel) && (
+                    <div className="form-text">{form.orderLevel ? 'Not compatible with entire order' : 'Requires percent off'}</div>
                   )}
                 </div>
 
@@ -734,14 +743,14 @@ export default function Dashboard() {
                     className="form-check-input"
                     id="freeShipping"
                     checked={form.freeShipping}
-                    disabled={!(form.singleItem && form.discountType === 'percentage')}
+                    disabled={!((form.singleItem || form.orderLevel) && form.discountType === 'percentage')}
                     onChange={(e) => setForm({ ...form, freeShipping: e.target.checked })}
                   />
                   <label className="form-check-label" htmlFor="freeShipping">
                     Free economy shipping
                   </label>
-                  {!(form.singleItem && form.discountType === 'percentage') && (
-                    <div className="form-text">Requires % off one item only</div>
+                  {!((form.singleItem || form.orderLevel) && form.discountType === 'percentage') && (
+                    <div className="form-text">Requires % off one item only or entire order</div>
                   )}
                 </div>
 
@@ -774,10 +783,10 @@ export default function Dashboard() {
                       min="0"
                       className="form-control"
                       value={form.maxDiscountAmount}
-                      disabled={!(form.singleItem && form.discountType === 'percentage')}
+                      disabled={!((form.singleItem || form.orderLevel) && form.discountType === 'percentage')}
                       onChange={(e) => setForm({ ...form, maxDiscountAmount: e.target.value })}
                     />
-                    <div className="form-text">Requires % off one item only</div>
+                    <div className="form-text">Requires % off one item only or entire order</div>
                   </div>
                   <div className="col-md-4">
                     <label className="form-label">Customer Selection</label>
@@ -834,6 +843,7 @@ export default function Dashboard() {
                   <p className="mb-1 text-muted small">
                     {group.discountType === 'percentage' ? `${group.discountValue}%` : `$${group.discountValue}`} off
                     {group.singleItem ? ' · single item' : ''}
+                    {group.orderLevel ? ' · entire order' : ''}
                     {group.excludedTags && group.excludedTags.length ? ` · excludes ${group.excludedTags.join(', ')}` : ''}
                     {group.minimumOrderAmount ? ` · min $${group.minimumOrderAmount}` : ''}
                     {group.maxDiscountAmount ? ` · max $${group.maxDiscountAmount} off` : ''}
@@ -878,6 +888,7 @@ export default function Dashboard() {
                     <li><strong>Applies to:</strong> {group.targetShopDomain || 'All connected stores'}</li>
                     <li><strong>Customer selection:</strong> {group.customerSelection === 'all' ? 'All customers' : 'Specific customers'}</li>
                     <li><strong>Single item:</strong> {group.singleItem ? 'Yes (most expensive eligible item)' : 'No'}</li>
+                    <li><strong>Entire order:</strong> {group.orderLevel ? 'Yes (eligible items only)' : 'No'}</li>
                     <li><strong>Excluded tags:</strong> {group.excludedTags && group.excludedTags.length ? group.excludedTags.join(', ') : 'None'}</li>
                     <li><strong>Start:</strong> {group.startsAt ? new Date(group.startsAt).toLocaleString() : 'Immediately'}</li>
                     <li><strong>End:</strong> {group.endsAt ? new Date(group.endsAt).toLocaleString() : 'No expiry'}</li>
@@ -903,10 +914,19 @@ export default function Dashboard() {
                       <label className="form-label">Type</label>
                       <select
                         className="form-select"
-                        value={editingForm.discountType}
-                        onChange={(e) => setEditingForm({ ...editingForm, discountType: e.target.value })}
+                        value={editingForm.orderLevel ? 'order_percentage' : editingForm.discountType}
+                        onChange={(e) => {
+                          const v = e.target.value
+                          setEditingForm({
+                            ...editingForm,
+                            discountType: v === 'fixed_amount' ? 'fixed_amount' : 'percentage',
+                            orderLevel: v === 'order_percentage',
+                            singleItem: v === 'order_percentage' ? false : editingForm.singleItem,
+                          })
+                        }}
                       >
                         <option value="percentage">Percent</option>
+                        <option value="order_percentage">Percent (entire order)</option>
                         <option value="fixed_amount">Amount</option>
                       </select>
                     </div>
@@ -938,7 +958,7 @@ export default function Dashboard() {
                         min="0"
                         className="form-control"
                         value={editingForm.maxDiscountAmount ?? ''}
-                        disabled={!(editingForm.singleItem && editingForm.discountType === 'percentage')}
+                        disabled={!((editingForm.singleItem || editingForm.orderLevel) && editingForm.discountType === 'percentage')}
                         onChange={(e) => setEditingForm({ ...editingForm, maxDiscountAmount: e.target.value })}
                       />
                     </div>
@@ -967,7 +987,7 @@ export default function Dashboard() {
                           type="checkbox"
                           className="form-check-input"
                           checked={!!editingForm.singleItem}
-                          disabled={editingForm.discountType !== 'percentage'}
+                          disabled={editingForm.discountType !== 'percentage' || !!editingForm.orderLevel}
                           onChange={(e) => setEditingForm({ ...editingForm, singleItem: e.target.checked })}
                         />
                         <label className="form-check-label">one item</label>
@@ -980,7 +1000,7 @@ export default function Dashboard() {
                           type="checkbox"
                           className="form-check-input"
                           checked={!!editingForm.freeShipping}
-                          disabled={!(editingForm.singleItem && editingForm.discountType === 'percentage')}
+                          disabled={!((editingForm.singleItem || editingForm.orderLevel) && editingForm.discountType === 'percentage')}
                           onChange={(e) => setEditingForm({ ...editingForm, freeShipping: e.target.checked })}
                         />
                         <label className="form-check-label">economy</label>

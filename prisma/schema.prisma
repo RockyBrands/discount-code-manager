@@ -30,6 +30,7 @@ model DiscountGroup {
   discountType           String
   discountValue          Float
   singleItem             Boolean        @default(false)
+  orderLevel             Boolean        @default(false)
   excludedTags           String[]       @default([])
   minimumOrderAmount     Float?
   maxDiscountAmount      Float?

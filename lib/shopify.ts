@@ -435,7 +435,7 @@ export class ShopifyService {
 
   private buildAppCodeDiscount(title: string, code: string | undefined, discountCode: DiscountCodeRequest, collectionId?: string) {
     if (discountCode.discountType !== 'percentage') {
-      throw new Error('Single-item discounts only support a percentage value')
+      throw new Error('Function discounts only support a percentage value')
     }
     const startsAt = this.normalizeDateTime(discountCode.startsAt) || new Date().toISOString()
     const endsAt = this.normalizeDateTime(discountCode.endsAt)
@@ -447,7 +447,10 @@ export class ShopifyService {
       startsAt,
       ...(endsAt ? { endsAt } : {}),
       functionHandle: SINGLE_ITEM_FUNCTION_HANDLE,
-      discountClasses: discountCode.freeShipping ? ['PRODUCT', 'SHIPPING'] : ['PRODUCT'],
+      discountClasses: [
+        discountCode.orderLevel ? 'ORDER' : 'PRODUCT',
+        ...(discountCode.freeShipping ? ['SHIPPING'] : []),
+      ],
       customerSelection: this.buildCustomerSelection(discountCode),
       combinesWith: this.buildCombinesWith(discountCode),
       usageLimit: 1,
@@ -469,7 +472,7 @@ export class ShopifyService {
 
     const client = this.getClient()
 
-    if (discountCode.singleItem) {
+    if (discountCode.singleItem || discountCode.orderLevel) {
       const codeAppDiscount = this.buildAppCodeDiscount(title, codes[0], discountCode, collectionId)
       const response = await client.request(
         `mutation discountCodeAppCreate($codeAppDiscount: DiscountCodeAppInput!) {
@@ -717,7 +720,7 @@ export class ShopifyService {
   }
 
   async updateGroupDiscount(nodeId: string, discountCode: DiscountCodeRequest, codes: string[], collectionId: string | undefined, title: string) {
-    const wantsAppDiscount = !!discountCode.singleItem
+    const wantsAppDiscount = !!(discountCode.singleItem || discountCode.orderLevel)
     const nodeType = await this.getDiscountNodeType(nodeId)
     const isAppDiscount = nodeType === 'DiscountCodeApp'
 
