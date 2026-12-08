@@ -27,21 +27,21 @@ export class ShopifyService {
       console.log('API URL:', client.getApiUrl())
     }
 
-    // Top-level GraphQL errors (unknown fields, access denied, malformed
-    // queries) come back in response.errors with response.data null — NOT in
-    // userErrors. Without this, callers that only inspect userErrors treat
-    // total failures as silent successes.
-    const original = client.request.bind(client) as (op: string, params?: any) => Promise<any>
-    ;(client as any).request = async (op: string, params?: any) => {
-      const response: any = await original(op, params)
-      if (response?.errors?.length) {
-        const message = response.errors.map((e: any) => e.message).join('; ')
-        throw new Error(`Shopify GraphQL error: ${message}`)
-      }
-      return response
-    }
-
     return client
+  }
+
+  // Top-level GraphQL errors (unknown fields, access denied, malformed
+  // queries) come back in response.errors with response.data null — NOT in
+  // userErrors. Without this, callers that only inspect userErrors treat
+  // total failures as silent successes.
+  private async request(query: string, params?: { variables?: Record<string, unknown> }) {
+    const client = this.getClient()
+    const response: any = await client.request(query, params)
+    if (response?.errors?.length) {
+      const message = response.errors.map((e: any) => e.message).join('; ')
+      throw new Error(`Shopify GraphQL error: ${message}`)
+    }
+    return response
   }
 
   private normalizeDateTime(value?: string) {
@@ -116,8 +116,7 @@ export class ShopifyService {
   }
 
   private async getShopCurrencyCode() {
-    const client = this.getClient()
-    const response = await client.request(`query { shop { currencyCode } }`)
+    const response = await this.request(`query { shop { currencyCode } }`)
     const currencyCode = response.data?.shop?.currencyCode
     if (!currencyCode) {
       throw new Error('Unable to determine shop currencyCode')
@@ -126,7 +125,6 @@ export class ShopifyService {
   }
 
   async createDiscountCode(discountCode: DiscountCodeRequest) {
-    const client = this.getClient()
     
     try {
       const startsAt = this.normalizeDateTime(discountCode.startsAt) || new Date().toISOString()
@@ -181,7 +179,7 @@ export class ShopifyService {
         ...(minimumRequirement ? { minimumRequirement } : {}),
       }
 
-      const response = await client.request(
+      const response = await this.request(
         `mutation discountCodeBasicCreate($basicCodeDiscount: DiscountCodeBasicInput!) {
           discountCodeBasicCreate(basicCodeDiscount: $basicCodeDiscount) {
             codeDiscountNode {
@@ -214,10 +212,9 @@ export class ShopifyService {
   }
 
   async getDiscountCodes(limit = 50) {
-    const client = this.getClient()
     
     try {
-      const response = await client.request(
+      const response = await this.request(
         `query codeDiscountNodes($first: Int!) {
           codeDiscountNodes(first: $first) {
             nodes {
@@ -236,10 +233,9 @@ export class ShopifyService {
   }
 
   async getDiscountCode(id: string) {
-    const client = this.getClient()
 
     try {
-      const response = await client.request(
+      const response = await this.request(
         `query discountNode($id: ID!) {
           discountNode(id: $id) {
             id
@@ -264,10 +260,9 @@ export class ShopifyService {
   }
 
   async searchProducts(query: string, limit = 25) {
-    const client = this.getClient()
     
     try {
-      const response = await client.request(
+      const response = await this.request(
         `query products($first: Int!, $query: String) {
           products(first: $first, query: $query) {
             nodes {
@@ -302,10 +297,9 @@ export class ShopifyService {
   }
 
   async getProduct(id: string) {
-    const client = this.getClient()
     
     try {
-      const response = await client.request(
+      const response = await this.request(
         `query product($id: ID!) {
           product(id: $id) {
             id
@@ -338,10 +332,9 @@ export class ShopifyService {
   }
 
   async searchCollections(query: string, limit = 25) {
-    const client = this.getClient()
     
     try {
-      const response = await client.request(
+      const response = await this.request(
         `query collections($first: Int!, $query: String) {
           collections(first: $first, query: $query) {
             nodes {
@@ -364,10 +357,9 @@ export class ShopifyService {
   }
 
   async getCollection(id: string) {
-    const client = this.getClient()
     
     try {
-      const response = await client.request(
+      const response = await this.request(
         `query collection($id: ID!) {
           collection(id: $id) {
             id
@@ -388,10 +380,9 @@ export class ShopifyService {
   }
 
   async getProductsByCollection(collectionId: string, limit = 50) {
-    const client = this.getClient()
     
     try {
-      const response = await client.request(
+      const response = await this.request(
         `query collectionProducts($id: ID!, $first: Int!) {
           collection(id: $id) {
             products(first: $first) {
@@ -491,11 +482,10 @@ export class ShopifyService {
     if (codes.length === 0) throw new Error('At least one code is required')
     if (!discountCode.singleItem && !collectionId) throw new Error('Collection ID is required')
 
-    const client = this.getClient()
 
     if (discountCode.singleItem || discountCode.orderLevel) {
       const codeAppDiscount = this.buildAppCodeDiscount(title, codes[0], discountCode, collectionId)
-      const response = await client.request(
+      const response = await this.request(
         `mutation discountCodeAppCreate($codeAppDiscount: DiscountCodeAppInput!) {
           discountCodeAppCreate(codeAppDiscount: $codeAppDiscount) {
             codeAppDiscount {
@@ -524,7 +514,7 @@ export class ShopifyService {
     }
 
     const basicCodeDiscount = this.buildBasicCodeDiscount(title, codes[0], discountCode, collectionId as string)
-    const response = await client.request(
+    const response = await this.request(
       `mutation discountCodeBasicCreate($basicCodeDiscount: DiscountCodeBasicInput!) {
         discountCodeBasicCreate(basicCodeDiscount: $basicCodeDiscount) {
           codeDiscountNode {
@@ -554,8 +544,7 @@ export class ShopifyService {
   }
 
   private async getRedeemCodeCount(discountNodeId: string) {
-    const client = this.getClient()
-    const response = await client.request(
+    const response = await this.request(
       `query discountNode($id: ID!) {
         discountNode(id: $id) {
           discount {
@@ -576,11 +565,10 @@ export class ShopifyService {
   }
 
   async getRedeemCodes(discountNodeId: string) {
-    const client = this.getClient()
     const codes = new Set<string>()
     let cursor: string | null = null
     do {
-      const response = await client.request(
+      const response = await this.request(
         `query discountNode($id: ID!, $after: String) {
           discountNode(id: $id) {
             discount {
@@ -610,7 +598,6 @@ export class ShopifyService {
 
   async addRedeemCodes(discountNodeId: string, codes: string[]) {
     if (codes.length === 0) return null
-    const client = this.getClient()
     const countBefore = await this.getRedeemCodeCount(discountNodeId)
     const chunks = []
     for (let i = 0; i < codes.length; i += 250) {
@@ -619,7 +606,7 @@ export class ShopifyService {
 
     const results = []
     for (const chunk of chunks) {
-      const response = await client.request(
+      const response = await this.request(
         `mutation discountRedeemCodeBulkAdd($discountId: ID!, $codes: [DiscountRedeemCodeInput!]!) {
           discountRedeemCodeBulkAdd(discountId: $discountId, codes: $codes) {
             bulkCreation {
@@ -661,9 +648,8 @@ export class ShopifyService {
   }
 
   private async pollBulkRedeemCreation(bulkCreationId: string, maxTries = 12) {
-    const client = this.getClient()
     for (let i = 0; i < maxTries; i++) {
-      const response = await client.request(
+      const response = await this.request(
         `query discountRedeemCodeBulkCreation($id: ID!) {
           discountRedeemCodeBulkCreation(id: $id) {
             done
@@ -691,8 +677,7 @@ export class ShopifyService {
   }
 
   async getDiscountNodeType(id: string) {
-    const client = this.getClient()
-    const response = await client.request(
+    const response = await this.request(
       `query discountNode($id: ID!) {
         discountNode(id: $id) {
           id
@@ -708,12 +693,11 @@ export class ShopifyService {
   }
 
   private async findRedeemCode(discountNodeId: string, code: string) {
-    const client = this.getClient()
     const wanted = code.trim().toUpperCase()
     let cursor: string | null = null
 
     for (let page = 0; page < 40; page++) {
-      const response = await client.request(
+      const response = await this.request(
         `query discountRedeemCodes($id: ID!, $after: String) {
           discountNode(id: $id) {
             discount {
@@ -756,8 +740,7 @@ export class ShopifyService {
   }
 
   private async deactivateDiscountNode(discountNodeId: string) {
-    const client = this.getClient()
-    const response = await client.request(
+    const response = await this.request(
       `mutation discountCodeDeactivate($id: ID!) {
         discountCodeDeactivate(id: $id) {
           codeDiscountNode { id }
@@ -783,8 +766,7 @@ export class ShopifyService {
       return this.deactivateDiscountNode(discountNodeId)
     }
 
-    const client = this.getClient()
-    const response = await client.request(
+    const response = await this.request(
       `mutation discountCodeRedeemCodeBulkDelete($discountId: ID!, $ids: [ID!]) {
         discountCodeRedeemCodeBulkDelete(discountId: $discountId, ids: $ids) {
           job {
@@ -824,11 +806,10 @@ export class ShopifyService {
       return { nodeId: await this.createGroupDiscount(title, discountCode, codes, collectionId), recreated: true }
     }
 
-    const client = this.getClient()
 
     if (wantsAppDiscount) {
       const codeAppDiscount = this.buildAppCodeDiscount(title, undefined, discountCode, collectionId)
-      const response = await client.request(
+      const response = await this.request(
         `mutation discountCodeAppUpdate($id: ID!, $codeAppDiscount: DiscountCodeAppInput!) {
           discountCodeAppUpdate(id: $id, codeAppDiscount: $codeAppDiscount) {
             codeAppDiscount {
@@ -852,7 +833,7 @@ export class ShopifyService {
     }
 
     const basicCodeDiscount = this.buildBasicCodeDiscount(title, undefined, discountCode, collectionId as string)
-    const response = await client.request(
+    const response = await this.request(
       `mutation discountCodeBasicUpdate($id: ID!, $basicCodeDiscount: DiscountCodeBasicInput!) {
         discountCodeBasicUpdate(id: $id, basicCodeDiscount: $basicCodeDiscount) {
           codeDiscountNode {
@@ -876,8 +857,7 @@ export class ShopifyService {
   }
 
   async deleteDiscountCodeNode(nodeId: string) {
-    const client = this.getClient()
-    const response = await client.request(
+    const response = await this.request(
       `mutation discountCodeDelete($id: ID!) {
         discountCodeDelete(id: $id) {
           deletedCodeDiscountId
