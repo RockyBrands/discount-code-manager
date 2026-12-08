@@ -27,6 +27,20 @@ export class ShopifyService {
       console.log('API URL:', client.getApiUrl())
     }
 
+    // Top-level GraphQL errors (unknown fields, access denied, malformed
+    // queries) come back in response.errors with response.data null — NOT in
+    // userErrors. Without this, callers that only inspect userErrors treat
+    // total failures as silent successes.
+    const original = client.request.bind(client) as (op: string, params?: any) => Promise<any>
+    ;(client as any).request = async (op: string, params?: any) => {
+      const response: any = await original(op, params)
+      if (response?.errors?.length) {
+        const message = response.errors.map((e: any) => e.message).join('; ')
+        throw new Error(`Shopify GraphQL error: ${message}`)
+      }
+      return response
+    }
+
     return client
   }
 
@@ -532,9 +546,32 @@ export class ShopifyService {
     return discountNodeId
   }
 
+  private async getRedeemCodeCount(discountNodeId: string) {
+    const client = this.getClient()
+    const response = await client.request(
+      `query discountNode($id: ID!) {
+        discountNode(id: $id) {
+          discount {
+            __typename
+            ... on DiscountCodeBasic {
+              codesCount { count }
+            }
+            ... on DiscountCodeApp {
+              codesCount { count }
+            }
+          }
+        }
+      }`,
+      { variables: { id: discountNodeId } }
+    )
+
+    return (response.data?.discountNode?.discount as any)?.codesCount?.count as number | undefined
+  }
+
   async addRedeemCodes(discountNodeId: string, codes: string[]) {
     if (codes.length === 0) return null
     const client = this.getClient()
+    const countBefore = await this.getRedeemCodeCount(discountNodeId)
     const chunks = []
     for (let i = 0; i < codes.length; i += 250) {
       chunks.push(codes.slice(i, i + 250))
@@ -566,6 +603,18 @@ export class ShopifyService {
       const bulkCreationId = payload?.bulkCreation?.id as string
       await this.pollBulkRedeemCreation(bulkCreationId)
       results.push(bulkCreationId)
+    }
+
+    // Read-back verification: the bulk import reports per-code failures, but
+    // only a count comparison proves every code actually landed. Concurrent
+    // redemption removals can legitimately lower the delta, hence '<' rather
+    // than '!=='.
+    if (countBefore !== undefined) {
+      const countAfter = await this.getRedeemCodeCount(discountNodeId)
+      const landed = (countAfter ?? countBefore) - countBefore
+      if (landed < codes.length) {
+        throw new Error(`Only ${landed} of ${codes.length} codes landed in Shopify (count ${countBefore} → ${countAfter})`)
+      }
     }
 
     return results
@@ -725,6 +774,12 @@ export class ShopifyService {
     const isAppDiscount = nodeType === 'DiscountCodeApp'
 
     if (wantsAppDiscount !== isAppDiscount) {
+      // Validate before deleting — if recreation fails, the group is left
+      // pointing at a destroyed node and every code on it stops working.
+      // Mirrors the guard at the top of createGroupDiscount.
+      if (!discountCode.singleItem && !collectionId) {
+        throw new Error('Collection ID is required')
+      }
       await this.deleteDiscountCodeNode(nodeId)
       return { nodeId: await this.createGroupDiscount(title, discountCode, codes, collectionId), recreated: true }
     }
