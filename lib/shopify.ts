@@ -97,6 +97,13 @@ export class ShopifyService {
     }
   }
 
+  // Users paste whatever the collection UI gives them — usually the bare
+  // numeric ID. Shopify needs the full GID everywhere a collection is
+  // referenced (customerGets scopes, function metafields, collection queries).
+  private normalizeCollectionId(id: string) {
+    return id.startsWith('gid://') ? id : `gid://shopify/Collection/${id}`
+  }
+
   private buildAppDiscountConfig(discountCode: DiscountCodeRequest) {
     return {
       percentage: discountCode.discountValue,
@@ -104,7 +111,7 @@ export class ShopifyService {
       minimumSubtotal: typeof discountCode.minimumOrderAmount === 'number' ? discountCode.minimumOrderAmount : null,
       maxDiscountAmount: typeof discountCode.maxDiscountAmount === 'number' && discountCode.maxDiscountAmount > 0 ? discountCode.maxDiscountAmount : null,
       freeShipping: !!discountCode.freeShipping,
-      collectionIds: discountCode.appliesToCollections || [],
+      collectionIds: (discountCode.appliesToCollections || []).map(c => this.normalizeCollectionId(c)),
     }
   }
 
@@ -410,7 +417,7 @@ export class ShopifyService {
             }
           }
         }`,
-        { variables: { id: collectionId, first: limit } }
+        { variables: { id: this.normalizeCollectionId(collectionId), first: limit } }
       )
 
       return (response.data?.collection?.products?.nodes || []) as ShopifyProduct[]
@@ -437,7 +444,7 @@ export class ShopifyService {
       ...(endsAt ? { endsAt } : {}),
       customerSelection: this.buildCustomerSelection(discountCode),
       customerGets: {
-        items: { collections: { add: [collectionId] } },
+        items: { collections: { add: [this.normalizeCollectionId(collectionId)] } },
         value: this.buildDiscountValue(discountCode),
       },
       usageLimit: 1,
@@ -453,7 +460,7 @@ export class ShopifyService {
     }
     const startsAt = this.normalizeDateTime(discountCode.startsAt) || new Date().toISOString()
     const endsAt = this.normalizeDateTime(discountCode.endsAt)
-    const config = { ...this.buildAppDiscountConfig(discountCode), collectionIds: collectionId ? [collectionId] : [] }
+    const config = { ...this.buildAppDiscountConfig(discountCode), collectionIds: collectionId ? [this.normalizeCollectionId(collectionId)] : [] }
 
     return {
       title,
@@ -566,6 +573,39 @@ export class ShopifyService {
     )
 
     return (response.data?.discountNode?.discount as any)?.codesCount?.count as number | undefined
+  }
+
+  async getRedeemCodes(discountNodeId: string) {
+    const client = this.getClient()
+    const codes = new Set<string>()
+    let cursor: string | null = null
+    do {
+      const response = await client.request(
+        `query discountNode($id: ID!, $after: String) {
+          discountNode(id: $id) {
+            discount {
+              ... on DiscountCodeBasic {
+                codes(first: 250, after: $after) {
+                  pageInfo { hasNextPage endCursor }
+                  nodes { code }
+                }
+              }
+              ... on DiscountCodeApp {
+                codes(first: 250, after: $after) {
+                  pageInfo { hasNextPage endCursor }
+                  nodes { code }
+                }
+              }
+            }
+          }
+        }`,
+        { variables: { id: discountNodeId, after: cursor } }
+      )
+      const discount = response.data?.discountNode?.discount as any
+      for (const node of discount?.codes?.nodes || []) codes.add(node.code)
+      cursor = discount?.codes?.pageInfo?.hasNextPage ? discount.codes.pageInfo.endCursor : null
+    } while (cursor)
+    return codes
   }
 
   async addRedeemCodes(discountNodeId: string, codes: string[]) {

@@ -55,6 +55,15 @@ Groups with `singleItem=true` (classes `PRODUCT`[+`SHIPPING`]) or `orderLevel=tr
 
 ## Gotchas
 
+- `Shop.collectionId` is stored as entered (usually the bare numeric ID);
+  `normalizeCollectionId` in `lib/shopify.ts` upgrades it to a
+  `gid://shopify/Collection/...` GID at every use site. A non-GID value in the
+  function metafield's `collectionIds` makes `inAnyCollection` fail the whole
+  function run at checkout ("isn't working right now").
+- Code pushes are deduped against the Shopify node's actual codes
+  (`getRedeemCodes`), never the DB — a `DiscountCode` row can exist without
+  the code ever reaching Shopify (interrupted chunked push), so DB-presence
+  must not skip the push.
 - Percentage values: the Admin API expects fractions (0.5 = 50%) for basic discounts;
   the function metafield stores whole percentages (50).
 - `DiscountCodeRequest.singleItem` / `orderLevel` only support `discountType: 'percentage'` and are

@@ -110,7 +110,6 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
       return NextResponse.json({ error: 'Maximum 1000 codes allowed per operation' }, { status: 400 })
     }
 
-    const existingCodes = new Set(group.codes.filter(c => !c.deletedAt).map(c => c.code.toUpperCase()))
     const usedCodes = new Set(group.codes.filter(c => c.redeemedAt).map(c => c.code.toUpperCase()))
 
     // Disconnected (uninstalled) stores keep their ShopDiscount rows but must
@@ -200,10 +199,12 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
       return NextResponse.json({ mode: 'remove', removed: toRemove, missing, storeResults })
     }
 
-    // add or block
+    // add or block. Codes already in the DB are NOT skipped — a code can exist
+    // in the DB without ever reaching Shopify (e.g. an interrupted chunked push
+    // after group creation). Per-store dedupe happens against the node's actual
+    // code list below, so re-pushing a synced code is a harmless no-op.
     const toAdd: string[] = []
     for (const code of newCodes) {
-      if (existingCodes.has(code)) continue
       if (mode === 'block' && usedCodes.has(code)) continue
       toAdd.push(code)
     }
@@ -237,7 +238,11 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
     for (const shopDiscount of targetShopDiscounts) {
       try {
         const service = serviceForShop(shopDiscount.shop)
-        await service.addRedeemCodes(shopDiscount.shopifyDiscountId, toAdd)
+        const shopifyCodes = await service.getRedeemCodes(shopDiscount.shopifyDiscountId)
+        const missing = toAdd.filter(c => !shopifyCodes.has(c))
+        if (missing.length) {
+          await service.addRedeemCodes(shopDiscount.shopifyDiscountId, missing)
+        }
         storeResults.push({ shop: shopDiscount.shop.shopDomain, success: true })
       } catch (err) {
         console.error(`Failed to add codes to ${shopDiscount.shop.shopDomain}:`, err)
