@@ -265,7 +265,13 @@ export default function Dashboard() {
         body: JSON.stringify(payload),
       })
       const data = await res.json()
-      if (!res.ok) throw new Error(data.error || 'Failed to create group')
+      if (!res.ok) {
+        const details = (data.storeResults || [])
+          .filter((r: any) => r.error)
+          .map((r: any) => `${r.shop}: ${r.error}`)
+          .join('\n')
+        throw new Error((data.error || 'Failed to create group') + (details ? `\n\n${details}` : ''))
+      }
       const generated: string[] = data.group?.codes?.map((c: any) => c.code) || []
       const createFailures: { shop: string; error?: string }[] =
         (data.storeResults || []).filter((r: any) => !r.success)
